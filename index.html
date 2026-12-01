@@ -248,6 +248,7 @@
              ${c.sheetUrl ? `<a href="#" style="font-size:13px;" onclick="openSheet('${escapeHtml(c.sheetUrl)}'); return false;">📄 シートを開く</a>` : ""}
              ${c.summary ? `<div style="font-size:13px; margin-top:6px;">${escapeHtml(c.summary)}</div>` : ""}
              ${c.diagnosis ? `<div style="font-size:13px; margin-top:6px; color:#4a5568;">🩺 ${escapeHtml(c.diagnosis)}</div>` : ""}
+             ${renderInstructions(c.instructions || [])}
              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
                ${c.photoIds.map((id, pi) =>
                  `<div id="ph_${ci}_${pi}" style="text-align:center;">
@@ -263,6 +264,47 @@
         }
       } catch (e) {
         body.innerText = "⚠️ 読み込みに失敗しました。通信環境を確認して、もう一度開いてください。";
+      }
+    }
+
+    // 指示と判断基準（誰が・いつ・どの写真のあとに出した指示か）
+    function renderInstructions(list) {
+      if (!list.length) return "";
+      return `<div style="margin-top:10px; border-top:1px dashed #cbd5e0; padding-top:8px;">
+        <div style="font-weight:bold; font-size:13px;">💡 指示と判断基準（${list.length}件）</div>
+        ${list.map(x => `
+          <div style="background:#f7fafc; border-radius:6px; padding:8px; margin-top:6px; font-size:13px; line-height:1.5;">
+            <div class="hint-text" style="margin:0;">${escapeHtml(x.id)}　${escapeHtml(x.who)}　${escapeHtml(x.at)}${x.photo ? `　（写真${x.photo}枚目のあと）` : ""}${x.fixes > 0 ? `　訂正${x.fixes}回` : ""}</div>
+            <div>指示：${escapeHtml(x.text)}</div>
+            <div>対処：${escapeHtml(x.action || "（記録なし）")}</div>
+            <div id="rs_${escapeHtml(x.id)}">判断基準：${escapeHtml(x.reason)}</div>
+            ${x.canEdit && x.needReason ? `
+              <div style="display:flex; gap:6px; margin-top:6px;">
+                <input type="text" id="ri_${escapeHtml(x.id)}" placeholder="なぜその指示か（判断基準）" style="flex:1; padding:6px; font-size:14px;">
+                <button onclick="saveReason('${escapeHtml(x.id)}', this)" style="padding:6px 10px; border:1px solid #06C755; background:#fff; color:#06C755; border-radius:6px; font-size:13px;">保存</button>
+              </div>` : ""}
+          </div>`).join("")}
+      </div>`;
+    }
+
+    async function saveReason(id, btn) {
+      const input = document.getElementById('ri_' + id);
+      const reason = (input.value || "").trim();
+      if (!reason) { alert("判断基準を入力してください"); return; }
+      btn.disabled = true; btn.innerText = "⏳";
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "setReason", data: { lineUserId: lineUserId, id: id, reason: reason } })
+        });
+        const d = await res.json();
+        if (!d.success) throw new Error(d.error || "保存に失敗しました");
+        document.getElementById('rs_' + id).innerText = "判断基準：" + reason;
+        input.parentElement.remove();
+      } catch (e) {
+        alert("⚠️ " + e.message);
+        btn.disabled = false; btn.innerText = "保存";
       }
     }
 
