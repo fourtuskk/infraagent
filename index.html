@@ -36,6 +36,19 @@
     <img id="photoZoomImg" alt="" style="max-width:100%; max-height:100%;">
   </div>
 
+  <!-- 名簿登録（初回起動時、名簿にLINE_IDが無い時） -->
+  <div class="container" id="registerBox" style="display:none;">
+    <h2 style="margin-top:0;">👤 名簿に登録します</h2>
+    <p style="font-size:0.9em; line-height:1.6;">点検の記録に残すため、<b>氏名（漢字）</b>を入れてください。</p>
+    <div class="form-group">
+      <input type="text" id="regName" placeholder="例: 山田太郎" autocomplete="off">
+      <div id="regError" class="error-msg"></div>
+    </div>
+    <button class="submit-btn" id="regBtn" onclick="registerName(false)">登録する</button>
+    <button class="submit-btn" id="regLineBtn" style="background:#fff; color:#4a5568; border:1px solid #cbd5e0;" onclick="registerName(true)">LINE名のまま登録する</button>
+    <button class="submit-btn" id="regCancel" style="display:none; background:#718096;" onclick="closeRegister()">戻る</button>
+  </div>
+
   <div class="container" id="mainContainer">
     <h2>インフラＡＩ点検エージェント</h2>
 
@@ -52,6 +65,7 @@
         <label class="choice"><input type="radio" name="mode" value="append" checked onchange="onModeChange()">この報告に追加する</label>
         <label class="choice"><input type="radio" name="mode" value="new" onchange="onModeChange()">新しい報告を始める<small>※進行中の報告は「中断」になります</small></label>
         <div id="newModeNote" style="display:none; color:#c05621; font-size:0.85em; margin-top:4px;"></div>
+        <div id="notReporterNote" style="display:none; background:#fff5f5; border:1px solid #fc8181; color:#9b2c2c; padding:10px; border-radius:6px; margin-top:8px; font-size:0.9em; line-height:1.6;"></div>
       </div>
     </div>
 
@@ -85,8 +99,8 @@
     <div id="inputArea" style="display:none;">
       <div class="form-group">
         <label>👤 送信者（あなたの名前）</label>
-        <input type="text" id="reporterName" placeholder="例: 山田太郎" autocomplete="off">
-        <span class="hint-text" id="reporterHint">※毎回、あなたの名前を入力してください</span>
+        <input type="text" id="reporterName" placeholder="例: 山田太郎" autocomplete="off" readonly style="background:#f7fafc;">
+        <span class="hint-text" id="reporterHint">※名簿に登録した名前です。<a href="#" onclick="openRegister(true); return false;">名前を訂正する</a></span>
       </div>
 
       <div class="form-group">
@@ -154,6 +168,7 @@
     let chatGroupId = null;   // グループ案内リンクの ?g= から取得
     let activeReport = null;  // 進行中の報告（無ければ null）
     let taskTouched = false;  // 業務を手動で選び直したか
+    let myName = "";          // 名簿に登録された氏名（未登録なら ""）
 
     // ==========================================
     // ▼ 初期設定 ▼
@@ -202,6 +217,8 @@
 
     function showMain() {
       document.getElementById('bootLoader').style.display = 'none';
+      // 写真ビューアで開いた時は出さない（送信時に登録画面を出す）
+      if (lineUserId && !myName && document.getElementById('viewer').style.display === 'none') { openRegister(false); }
       renderActive();
       onModeChange();
     }
@@ -211,6 +228,51 @@
       try {
         Object.keys(localStorage).filter(k => k.indexOf("activeReport:") === 0).forEach(k => localStorage.removeItem(k));
       } catch (e) {}
+    }
+
+    // グループで、進行中の報告の報告者が自分以外か
+    function isOtherReporter() {
+      return !!(activeReport && isGroupContext() && activeReport.reporterId && activeReport.reporterId !== lineUserId);
+    }
+
+    // ==========================================
+    // ▼ 名簿登録 ▼
+    // ==========================================
+    function openRegister(canCancel) {
+      document.getElementById('mainContainer').style.display = 'none';
+      document.getElementById('registerBox').style.display = 'block';
+      document.getElementById('regName').value = myName || "";
+      document.getElementById('regCancel').style.display = canCancel ? 'block' : 'none';
+      window.scrollTo(0, 0);
+    }
+
+    function closeRegister() {
+      document.getElementById('registerBox').style.display = 'none';
+      document.getElementById('mainContainer').style.display = 'block';
+    }
+
+    async function registerName(useLineName) {
+      const name = document.getElementById('regName').value.trim();
+      const err = document.getElementById('regError');
+      err.style.display = 'none';
+      if (!useLineName && name.length < 2) { err.innerText = "氏名（漢字）を入力してください"; err.style.display = 'block'; return; }
+      const btn = document.getElementById('regBtn');
+      btn.disabled = true; btn.innerText = "⏳ 登録中...";
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "registerName", data: { lineUserId: lineUserId, name: name, displayName: lineDisplayName, useLineName: !!useLineName } })
+        });
+        const d = await res.json();
+        if (!d.success) throw new Error(d.error || "登録に失敗しました");
+        myName = d.name;
+        document.getElementById('reporterName').value = myName;
+        closeRegister();
+      } catch (e) {
+        err.innerText = "⚠️ " + e.message; err.style.display = 'block';
+      }
+      btn.disabled = false; btn.innerText = "登録する";
     }
 
     function getMode()   { const r = document.querySelector('input[name="mode"]:checked'); return (activeReport && r) ? r.value : 'new'; }
@@ -274,7 +336,7 @@
         <div style="font-weight:bold; font-size:13px;">💡 指示と判断基準（${list.length}件）</div>
         ${list.map(x => `
           <div style="background:#f7fafc; border-radius:6px; padding:8px; margin-top:6px; font-size:13px; line-height:1.5;">
-            <div class="hint-text" style="margin:0;">${escapeHtml(x.id)}　${escapeHtml(x.who)}　${escapeHtml(x.at)}${x.photo ? `　（写真${x.photo}枚目のあと）` : ""}${x.fixes > 0 ? `　訂正${x.fixes}回` : ""}</div>
+            <div class="hint-text" style="margin:0;">${escapeHtml(x.id)}　${escapeHtml(x.who)}${x.receiver ? " → " + escapeHtml(x.receiver) : ""}　${escapeHtml(x.at)}${x.photo ? `　（写真${x.photo}枚目のあと）` : ""}${x.fixes > 0 ? `　訂正${x.fixes}回` : ""}</div>
             <div>指示：${escapeHtml(x.text)}</div>
             <div>対処：${escapeHtml(x.action || "（記録なし）")}</div>
             <div id="rs_${escapeHtml(x.id)}">判断基準：${escapeHtml(x.reason)}</div>
@@ -419,13 +481,9 @@
         activeReport = data && data.active ? data.active : null;
         // サーバー（GAS）のバージョン表示：デプロイが反映されたかの確認用
         document.getElementById('serverVer').innerText = (data && data.ver) ? `サーバー版: ${data.ver}` : "サーバー版: 旧バージョン（GASの再デプロイが必要です）";
-        // 名簿に登録済みならその名前、無ければ空欄（LINEの表示名は候補としてplaceholderに出す）
-        const nameInput = document.getElementById('reporterName');
-        // ★送信者の欄は、起動のたびに必ず空欄にする（名簿や前回の名前は表示しない）
-        nameInput.value = "";
-        nameInput.setAttribute('autocomplete', 'off');
-        try { Object.keys(localStorage).filter(k => k.indexOf("reporterName:") === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}
-        document.getElementById('reporterHint').innerText = "※毎回、あなたの名前を入力してください";
+        // ★送信者は名簿の氏名（未登録なら登録画面を出す）
+        myName = (data && data.me) ? data.me : "";
+        document.getElementById('reporterName').value = myName;
       } catch (err) {
         console.error("進行中の報告の取得に失敗:", err);
         activeReport = null;
@@ -440,8 +498,7 @@
           `業務: <b>${escapeHtml(activeReport.taskName)}</b><br>` +
           `開始: ${escapeHtml(activeReport.date)}　写真: ${activeReport.photoCount}枚` +
           (activeReport.photoCount > 0 ? `　<a href="#" onclick="openViewer('${activeReport.fileId}.${activeReport.row}'); return false;">📷 写真を見る</a>` : "") +
-          (activeReport.reporter === null || activeReport.reporter === undefined ? ""
-            : `<br>開始した人: ${activeReport.reporter ? escapeHtml(activeReport.reporter) : '<span style="color:#a0aec0;">未入力</span>'}`);
+          (activeReport.reporterLineName ? `<br>報告者: ${escapeHtml(activeReport.reporterLineName)}${activeReport.reporter && activeReport.reporter !== activeReport.reporterLineName ? `（${escapeHtml(activeReport.reporter)}）` : ""}` : "");
         area.style.display = 'block';
       } else {
         area.style.display = 'none';
@@ -498,7 +555,7 @@
 
       if (mode === 'new' && (!fileId || fileId === 'NEW')) { alert("業務を選択してください"); return; }
       const reporterName = document.getElementById('reporterName').value.trim();
-      if (!reporterName) { alert("送信者（あなたの名前）を入力してください"); return; }
+      if (!reporterName) { openRegister(false); return; }
       const commentText = document.getElementById('comment').value.trim();
       const promptText = action === 'ai' ? document.getElementById('aiPrompt').value.trim() : "";
       if (mode === 'new' && !file) { alert("最初の報告は写真が必須です"); return; }
@@ -593,7 +650,9 @@
       // 新しい報告：進行中の報告の開始日時・報告者などは表示しない（中断の注意だけ）
       const note = document.getElementById('newModeNote');
       if (activeReport && mode === 'new') {
-        note.textContent = `⚠️ 進行中の報告「${activeReport.taskName}」は送信時に中断されます。`;
+        note.textContent = isOtherReporter()
+          ? `⚠️ ${activeReport.reporterLineName}さんが報告中の「${activeReport.taskName}」は送信時に中断されます。別の現場の報告は、できるだけ別のグループで行ってください。`
+          : `⚠️ 進行中の報告「${activeReport.taskName}」は送信時に中断されます。`;
         note.style.display = 'block';
       } else {
         note.style.display = 'none';
@@ -614,6 +673,16 @@
         onTaskChange();
       }
       onActionChange();
+
+      // ★報告者は1人に限定：報告者以外は「この報告に追加する」を使えない
+      const nr = document.getElementById('notReporterNote');
+      if (mode === 'append' && isOtherReporter()) {
+        nr.innerHTML = `📷 この報告の報告者は <b>${escapeHtml(activeReport.reporterLineName)}</b> さんです。<br>写真の追加・完了は ${escapeHtml(activeReport.reporterLineName)} さんから行ってください。<br><span style="font-size:0.85em;">※指示はグループのトークにそのまま送ってください。</span>`;
+        nr.style.display = 'block';
+        document.getElementById('inputArea').style.display = 'none';
+      } else {
+        nr.style.display = 'none';
+      }
     }
 
     // 新しい報告では、進行中の報告と同じ業務を初期選択（手動で選び直した場合はそのまま）
