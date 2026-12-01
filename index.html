@@ -63,7 +63,7 @@
       <div id="activeInfo"></div>
       <div style="margin-top:8px;">
         <label class="choice"><input type="radio" name="mode" value="append" checked onchange="onModeChange()">この報告に追加する</label>
-        <label class="choice"><input type="radio" name="mode" value="new" onchange="onModeChange()">新しい報告を始める<small>※進行中の報告は「中断」になります</small></label>
+        <label class="choice" id="newModeChoice"><input type="radio" name="mode" value="new" onchange="onModeChange()">新しい報告を始める<small>※進行中の報告は「中断」になります</small></label>
         <div id="newModeNote" style="display:none; color:#c05621; font-size:0.85em; margin-top:4px;"></div>
         <div id="notReporterNote" style="display:none; background:#fff5f5; border:1px solid #fc8181; color:#9b2c2c; padding:10px; border-radius:6px; margin-top:8px; font-size:0.9em; line-height:1.6;"></div>
       </div>
@@ -674,10 +674,11 @@
       }
       onActionChange();
 
-      // ★報告者は1人に限定：報告者以外は「この報告に追加する」を使えない
+      // ★報告者は1人に限定：報告者以外は「この報告に追加する」「新しい報告を始める」を使えない
       const nr = document.getElementById('notReporterNote');
+      document.getElementById('newModeChoice').style.display = isOtherReporter() ? 'none' : 'block';
       if (mode === 'append' && isOtherReporter()) {
-        nr.innerHTML = `📷 この報告の報告者は <b>${escapeHtml(activeReport.reporterLineName)}</b> さんです。<br>写真の追加・完了は ${escapeHtml(activeReport.reporterLineName)} さんから行ってください。<br><span style="font-size:0.85em;">※指示はグループのトークにそのまま送ってください。</span>`;
+        nr.innerHTML = `📷 この報告の報告者は <b>${escapeHtml(activeReport.reporterLineName)}</b> さんです。<br>写真の追加・完了は ${escapeHtml(activeReport.reporterLineName)} さんが行います。<br>新しい報告は、この報告が完了またはキャンセルされてから始められます。<br><span style="font-size:0.85em;">※指示はグループのトークにそのまま送ってください。</span>`;
         nr.style.display = 'block';
         document.getElementById('inputArea').style.display = 'none';
       } else {
