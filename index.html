@@ -217,6 +217,8 @@
 
     function showMain() {
       document.getElementById('bootLoader').style.display = 'none';
+      // 他の人の報告が進行中なら、最初から「新しい報告を始める」を選んでおく（追加は報告者だけのため）
+      if (isOtherReporter()) document.querySelector('input[name="mode"][value="new"]').checked = true;
       // 写真ビューアで開いた時は出さない（送信時に登録画面を出す）
       if (lineUserId && !myName && document.getElementById('viewer').style.display === 'none') { openRegister(false); }
       renderActive();
@@ -562,6 +564,11 @@
       if (mode === 'append' && action !== 'finish' && !file && !commentText && !promptText) {
         alert("写真・特記事項・AIへの指示のいずれかを入力してください"); return;
       }
+      // ★新しい報告で、進行中の報告を中断する時は確認する（別の人の報告なら名前も出す）
+      if (mode === 'new' && activeReport) {
+        const owner = isOtherReporter() ? `${activeReport.reporterLineName}さんの` : "";
+        if (!confirm(`${owner}進行中の報告「${activeReport.taskName}」は中断になります。\n新しい報告を始めますか？`)) return;
+      }
       if (action === 'finish' && !confirm("これまでの内容で項目を埋めてシートに書き込み、この報告を終了します。よろしいですか？")) return;
 
       const btn = document.getElementById('submitBtn');
@@ -676,9 +683,8 @@
 
       // ★報告者は1人に限定：報告者以外は「この報告に追加する」「新しい報告を始める」を使えない
       const nr = document.getElementById('notReporterNote');
-      document.getElementById('newModeChoice').style.display = isOtherReporter() ? 'none' : 'block';
       if (mode === 'append' && isOtherReporter()) {
-        nr.innerHTML = `📷 この報告の報告者は <b>${escapeHtml(activeReport.reporterLineName)}</b> さんです。<br>写真の追加・完了は ${escapeHtml(activeReport.reporterLineName)} さんが行います。<br>新しい報告は、この報告が完了またはキャンセルされてから始められます。<br><span style="font-size:0.85em;">※指示はグループのトークにそのまま送ってください。</span>`;
+        nr.innerHTML = `📷 この報告の報告者は <b>${escapeHtml(activeReport.reporterLineName)}</b> さんです。<br>写真の追加・完了は ${escapeHtml(activeReport.reporterLineName)} さんが行います。<br>別の報告を始める場合は「新しい報告を始める」を選んでください（この報告は中断になります）。<br><span style="font-size:0.85em;">※指示はグループのトークにそのまま送ってください。</span>`;
         nr.style.display = 'block';
         document.getElementById('inputArea').style.display = 'none';
       } else {
