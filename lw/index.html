@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <!-- LINE WORKS WOFF SDK（バージョンはWOFFガイドの最新に合わせる） -->
+  <script charset="utf-8" src="https://static.worksmobile.net/static/wm/woff/edge/3.7.4/sdk.js"></script>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 15px; background: #f4f4f9; color: #333; }
     .container { max-width: 100%; margin: 0 auto; background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
@@ -45,12 +46,12 @@
       <div id="regError" class="error-msg"></div>
     </div>
     <button class="submit-btn" id="regBtn" onclick="registerName(false)">登録する</button>
-    <button class="submit-btn" id="regLineBtn" style="background:#fff; color:#4a5568; border:1px solid #cbd5e0;" onclick="registerName(true)">LINE名のまま登録する</button>
+    <button class="submit-btn" id="regLineBtn" style="background:#fff; color:#4a5568; border:1px solid #cbd5e0;" onclick="registerName(true)">LINE WORKSの表示名のまま登録する</button>
     <button class="submit-btn" id="regCancel" style="display:none; background:#718096;" onclick="closeRegister()">戻る</button>
   </div>
 
   <div class="container" id="mainContainer">
-    <h2>データ蓄積AIエージェント</h2>
+    <h2>インフラＡＩ点検エージェント</h2>
 
     <div id="groupBanner" class="banner" style="display:none;">
       👥 グループから起動しています。<br>
@@ -157,7 +158,7 @@
       </div>
 
       <button id="submitBtn" class="submit-btn" onclick="submitForm()">AI判定して送信</button>
-      <div id="loader">⏳ 送信中...完了するとLINEに結果が届きます。<br>この画面は自動で閉じます。</div>
+      <div id="loader">⏳ 送信中...完了するとLINE WORKSのトークに結果が届きます。<br>この画面は自動で閉じます。</div>
     </div>
   </div>
 
@@ -166,40 +167,42 @@
     let lineDisplayName = "";  // グループに写真を出すときの投稿者名
     let chatType = null;      // utou / group / room / external など
     let chatGroupId = null;   // グループ案内リンクの ?g= から取得
+    let lwChannelId = null;   // LINE WORKS：WOFFを開いたトークルームのチャンネルID（モバイルのみ）
     let activeReport = null;  // 進行中の報告（無ければ null）
     let taskTouched = false;  // 業務を手動で選び直したか
     let myName = "";          // 名簿に登録された氏名（未登録なら ""）
 
     // ==========================================
-    // ▼ 初期設定 ▼LIFFID＆GASURLをここで設定（Domain ID :401410736Tenant ID :401410736）
+    // ▼ 初期設定 ▼
     // ==========================================
-    const LIFF_ID = "2010927837-CjKJ1xYn";
+    const WOFF_ID = "ZCQEb-1DobOafWUphPHlAA";
     const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbytuXKaKC8fjpTBQr2hPxrXlL7WxAuHwv4Gie3KcK7-GoAQaL-HZMXxNK-PYnd7wnV-/exec";
 
     window.onload = async function() {
       try {
-        await liff.init({ liffId: LIFF_ID });
-        if (liff.isLoggedIn()) {
-          const profile = await liff.getProfile();
-          lineUserId = profile.userId;
+        await woff.init({ woffId: WOFF_ID });
+        if (woff.isLoggedIn()) {
+          const profile = await woff.getProfile();
+          lineUserId = profile.userId;              // GAS側の互換のため変数名は lineUserId のまま
           lineDisplayName = profile.displayName || "";
 
-          const ctx = liff.getContext();
-          if (ctx) {
-            chatType = ctx.type || null;
-            chatGroupId = ctx.groupId || ctx.roomId || null;
-          }
+          chatType = "lineworks";
+          // トークルームから開いた時のチャンネルID（モバイルアプリのみ・SDK 3.7.1以降）
+          try {
+            const r = await woff.getChannelId();
+            lwChannelId = (r && r.channelId) ? r.channelId : (typeof r === "string" ? r : null);
+          } catch (e) { lwChannelId = null; }
           const g = new URLSearchParams(location.search).get('g');
           if (g) chatGroupId = g;
           if (chatGroupId || chatType === 'group' || chatType === 'room') {
             document.getElementById('groupBanner').style.display = 'block';
           }
         } else {
-          liff.login();
+          woff.login({ redirectUri: location.href });
           return;
         }
       } catch (e) {
-        console.error("LIFF初期化エラー:", e);
+        console.error("WOFF初期化エラー:", e);
       }
 
       // ?v= 付きで開かれた時は写真ビューアを表示（フォームの準備は裏で進める）
@@ -420,7 +423,7 @@
 
     // シートはLINEの外のブラウザ（またはスプレッドシートのアプリ）で開く
     function openSheet(url) {
-      try { if (liff.isInClient()) { liff.openWindow({ url: url, external: true }); return; } } catch (e) {}
+      try { if (woff.isInClient()) { woff.openWindow({ url: url, external: true }); return; } } catch (e) {}
       window.open(url, "_blank");
     }
 
@@ -477,7 +480,7 @@
     async function fetchActive() {
       if (!lineUserId) return;
       try {
-        const q = new URLSearchParams({ action: "getActive", u: lineUserId, g: chatGroupId || "", t: chatType || "" });
+        const q = new URLSearchParams({ action: "getActive", u: lineUserId, g: chatGroupId || "", t: chatType || "", c: lwChannelId || "" });
         const res = await fetch(GAS_WEB_APP_URL + "?" + q.toString());
         const data = await res.json();
         activeReport = data && data.active ? data.active : null;
@@ -546,7 +549,7 @@
 
     async function submitForm() {
       if (!lineUserId) {
-        alert("エラー: LINE IDが取得できていません。通信環境を確認してください。");
+        alert("エラー: LINE WORKSのユーザーIDが取得できていません。通信環境を確認してください。");
         return;
       }
 
@@ -590,6 +593,8 @@
         sharePhotoToGroup: !!(file && isGroupContext() && document.getElementById('sharePhoto').checked),
         chatType: chatType,
         groupId: chatGroupId,
+        platform: "lineworks",
+        channelId: lwChannelId,
         imageBase64: null,
         supplementaryFiles: []
       };
@@ -626,7 +631,7 @@
       }
 
       try {
-        // 投げっぱなし送信（結果はLINEのトークに届く）
+        // 投げっぱなし送信（結果はLINE WORKSのトークに届く）
         fetch(GAS_WEB_APP_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -634,8 +639,8 @@
         }).catch(err => console.log("バックグラウンド送信完了"));
 
         document.getElementById('loader').style.display = 'none';
-        if (liff.isInClient()) {
-          liff.closeWindow();
+        if (woff.isInClient()) {
+          woff.closeWindow();
         } else {
           showDoneScreen(action);
         }
@@ -776,7 +781,7 @@
       const c = document.querySelector('.container');
       if (!c) return;
       const msg = {
-        ai: 'AIの判定結果がLINEのトークに届きます。',
+        ai: 'AIの判定結果がLINE WORKSのトークに届きます。',
         noai: '写真を登録しました。トークに登録通知が届きます。',
         finish: 'AIが項目を埋めてシートに書き込みます。<br>完了通知がトークに届きます。'
       }[action] || '';
