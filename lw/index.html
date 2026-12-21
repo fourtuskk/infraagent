@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 15px; background: #f4f4f9; color: #333; }
+    .container { max-width: 100%; margin: 0 auto; background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    h2 { text-align: center; color: #444; border-bottom: 2px solid #06C755; padding-bottom: 10px; font-size: 1.2rem; }
+    .form-group { margin-bottom: 15px; }
+    label { font-weight: bold; display: block; margin-bottom: 5px; font-size: 0.9rem;}
+    select, input[type="file"], input[type="text"], textarea { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 16px; }
+    button.submit-btn { padding: 12px; background: #06C755; color: white; border: none; border-radius: 8px; width: 100%; font-weight: bold; font-size: 16px; margin-top: 10px; cursor: pointer; }
+    button.submit-btn:disabled { background-color: #cccccc; cursor: not-allowed; }
+    #loader { display: none; text-align: center; margin-top: 15px; color: #06C755; font-weight: bold;}
+    .hint-text { font-size: 0.8em; color: #718096; display: block; margin-top: 3px; }
+    .error-msg { color: #e53e3e; font-size: 0.85em; display: none; margin-top: 5px; }
+    .banner { background:#f0fff4; border:1px solid #06C755; color:#22543d; padding:10px; border-radius:6px; margin-bottom:15px; font-size:0.85em; line-height:1.5; }
+    .active-box { background:#fffbea; border:1px solid #f6ad55; padding:12px; border-radius:8px; margin-bottom:15px; font-size:0.9em; line-height:1.6; }
+    .choice { display:block; border:1px solid #ddd; border-radius:6px; padding:10px; margin-bottom:6px; font-weight:normal; cursor:pointer; background:#fff; }
+    .choice input { margin-right:8px; transform: scale(1.2); }
+    .choice small { display:block; color:#718096; margin-left:26px; font-size:0.8em; }
+    .choice.disabled { opacity:0.4; pointer-events:none; }
+  </style>
+</head>
+<body>
+  <!-- 写真ビューア（過去の事例・進行中の報告の写真を見る） -->
+  <div class="container" id="viewer" style="display:none;">
+    <h2 style="margin-top:0;">📷 報告の写真</h2>
+    <span class="hint-text" style="display:block; margin-bottom:10px;">写真をタップすると大きく表示します。必要な写真だけ「トークに送る」でグループに共有できます。</span>
+    <div id="viewerBody">⏳ 読み込み中...</div>
+    <button class="submit-btn" id="viewerBack" style="margin-top:16px; background:#718096;" onclick="closeViewer()">報告の画面へ</button>
+  </div>
+  <div id="photoZoom" onclick="this.style.display='none'" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.9); z-index:100; align-items:center; justify-content:center;">
+    <img id="photoZoomImg" alt="" style="max-width:100%; max-height:100%;">
+  </div>
+
+  <!-- 名簿登録（初回起動時、名簿にLINE_IDが無い時） -->
+  <div class="container" id="registerBox" style="display:none;">
+    <h2 style="margin-top:0;">👤 名簿に登録します</h2>
+    <p style="font-size:0.9em; line-height:1.6;">点検の記録に残すため、<b>氏名（漢字）</b>を入れてください。</p>
+    <div class="form-group">
+      <input type="text" id="regName" placeholder="例: 山田太郎" autocomplete="off">
+      <div id="regError" class="error-msg"></div>
+    </div>
+    <button class="submit-btn" id="regBtn" onclick="registerName(false)">登録する</button>
+    <button class="submit-btn" id="regLineBtn" style="background:#fff; color:#4a5568; border:1px solid #cbd5e0;" onclick="registerName(true)">LINE名のまま登録する</button>
+    <button class="submit-btn" id="regCancel" style="display:none; background:#718096;" onclick="closeRegister()">戻る</button>
+  </div>
+
+  <div class="container" id="mainContainer">
+    <h2>データ蓄積AIエージェント</h2>
+
+    <div id="groupBanner" class="banner" style="display:none;">
+      👥 グループから起動しています。<br>
+      AIの返信は<b>このグループ</b>に届きます。グループの通常トーク・写真はAIに送られません。
+    </div>
+
+    <!-- 進行中の報告 -->
+    <div id="activeArea" class="active-box" style="display:none;">
+      <div>📌 <b>進行中の報告があります</b></div>
+      <div id="activeInfo"></div>
+      <div style="margin-top:8px;">
+        <label class="choice"><input type="radio" name="mode" value="append" checked onchange="onModeChange()">この報告に追加する</label>
+        <label class="choice" id="newModeChoice"><input type="radio" name="mode" value="new" onchange="onModeChange()">新しい報告を始める<small>※進行中の報告は「中断」になります</small></label>
+        <div id="newModeNote" style="display:none; color:#c05621; font-size:0.85em; margin-top:4px;"></div>
+        <div id="notReporterNote" style="display:none; background:#fff5f5; border:1px solid #fc8181; color:#9b2c2c; padding:10px; border-radius:6px; margin-top:8px; font-size:0.9em; line-height:1.6;"></div>
+      </div>
+    </div>
+
+    <!-- 業務選択（新しい報告のとき） -->
+    <div id="bootLoader" style="text-align:center; color:#06C755; font-weight:bold; padding:20px 0;">⏳ 進行中の報告を確認中...</div>
+
+    <div id="taskArea" class="form-group" style="display:none;">
+      <label>📝 実施する業務（シート）を選択</label>
+      <span class="hint-text">※新規の場合は入力した名前でシートを作ります。<br>シートは共有フォルダーに追加されます。</span>
+      <select id="taskSelect" onchange="taskTouched = true; onTaskChange()">
+        <option value="">⏳ フォルダ内のシートを検索中...</option>
+      </select>
+    </div>
+
+    <!-- 新規作成エリア -->
+    <div id="newSheetArea" style="display:none; background:#e6f7ff; padding:15px; border-radius:8px; margin-bottom:15px;">
+      <h3 style="margin-top:0; color:#1890ff; font-size:1.1em;">➕ 新しい点検業務を作る</h3>
+      <div class="form-group">
+        <label>業務名（シート名）</label>
+        <input type="text" id="newTaskName" placeholder="例: トンネルひび割れ点検">
+      </div>
+      <div class="form-group">
+        <label>AIに抽出させる項目（カンマ区切り）</label>
+        <input type="text" id="newTaskFields" placeholder="例: 幅, 長さ, 漏水">
+        <span class="hint-text">※AIがこの項目をチャットで聞き出します</span>
+      </div>
+      <button class="submit-btn" style="background:#1890ff;" onclick="submitNewSheet()" id="btnCreateSheet">シートを作成する</button>
+    </div>
+
+    <!-- 通常入力エリア -->
+    <div id="inputArea" style="display:none;">
+      <div class="form-group">
+        <label>👤 送信者（あなたの名前）</label>
+        <input type="text" id="reporterName" placeholder="例: 山田太郎" autocomplete="off" readonly style="background:#f7fafc;">
+        <span class="hint-text" id="reporterHint">※名簿に登録した名前です。<a href="#" onclick="openRegister(true); return false;">名前を訂正する</a></span>
+      </div>
+
+      <div class="form-group">
+        <label>⚙️ 送信のしかた</label>
+        <label class="choice"><input type="radio" name="act" value="ai" checked onchange="onActionChange()">🤖 AIに送信<small>写真・特記事項・指示をAIに送り、所見や回答を返します</small></label>
+        <label class="choice" id="noaiChoice"><input type="radio" name="act" value="noai" onchange="onActionChange()">📷 AI判定なしで登録<small>写真・特記事項を報告に記録するだけ。トークに登録通知が届きます</small></label>
+        <label class="choice" id="finishChoice"><input type="radio" name="act" value="finish" onchange="onActionChange()">✅ 項目を埋めて完了<small>これまでの写真・対話・グループのトークから項目を埋めてシートに書き込み、報告を終了します</small></label>
+      </div>
+
+      <div class="form-group">
+        <label>📍 場所 (GPS自動取得)</label>
+        <input type="text" id="location" placeholder="GPS情報取得中..." readonly>
+        <div id="gpsError" class="error-msg">※GPSが受信できません。手動で入力してください。</div>
+      </div>
+
+      <div class="form-group">
+        <label id="photoLabel">📷 現地写真 (必須)</label>
+        <input type="file" id="imageFile" accept="image/*" onchange="onPhotoSelected()">
+        <span class="hint-text" id="photoHint">※送信時に自動縮小されます</span>
+        <img id="photoPreview" alt="" style="display:none; max-width:100%; max-height:220px; margin-top:8px; border-radius:6px; border:1px solid #ddd;">
+        <label class="choice" id="shareChoice" style="display:none; margin-top:8px;">
+          <input type="checkbox" id="sharePhoto" checked>📤 この写真をグループにも表示する
+          <small>AIの結果を待たずに、写真がトークに投稿されます</small>
+        </label>
+      </div>
+
+      <div class="form-group" id="suppGroup">
+        <label>📘 事前資料 (図面等 / MAX3つ)</label>
+        <input type="file" id="suppFiles" accept="image/*,application/pdf" multiple>
+        <span class="hint-text">※AIに前提を読み取らせるための資料</span>
+      </div>
+
+      <div class="form-group">
+        <label>特記事項・コメント (任意)</label>
+        <textarea id="comment" rows="3" placeholder="異常なし、〇〇の図面を参考に...など"></textarea>
+      </div>
+
+      <div class="form-group" id="aiPromptGroup">
+        <label>🤖 AIへの特別指示・相談（任意）</label>
+        <span class="hint-text" style="display:block; margin-bottom:8px; line-height:1.4;">
+          ※AIに分析やアドバイスを求めたい場合に入力してください。<br>
+          （例：クラックがある場合、推奨される補修工法をアドバイスして）<br>
+          （例：過去の履歴からアドバイスして　← 過去の点検記録を調べて回答します）
+        </span>
+        <textarea id="aiPrompt" rows="2" placeholder="AIに特別に指示したいことを入力..."></textarea>
+
+        <div id="knowledgeBox" style="margin-top:10px; display:none;">
+          <label style="font-size:14px;">📚 参照するナレッジファイル（任意・複数可）</label>
+          <span class="hint-text" style="display:block; margin-bottom:6px;">
+            ※チェックしたファイルを根拠にAIが回答します。未選択でも、指示に「ナレッジ」と書くと全ファイルを参照します。
+          </span>
+          <div id="knowledgeList" style="max-height:180px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:6px; padding:6px 8px; background:#fff;"></div>
+        </div>
+      </div>
+
+      <button id="submitBtn" class="submit-btn" onclick="submitForm()">AI判定して送信</button>
+      <div id="loader">⏳ 送信中...完了するとLINEに結果が届きます。<br>この画面は自動で閉じます。</div>
+    </div>
+  </div>
+
+  <script>
+    let lineUserId = null;
+    let lineDisplayName = "";  // グループに写真を出すときの投稿者名
+    let chatType = null;      // utou / group / room / external など
+    let chatGroupId = null;   // グループ案内リンクの ?g= から取得
+    let activeReport = null;  // 進行中の報告（無ければ null）
+    let taskTouched = false;  // 業務を手動で選び直したか
+    let myName = "";          // 名簿に登録された氏名（未登録なら ""）
+
+    // ==========================================
+    // ▼ 初期設定 ▼LIFFID＆GASURLをここで設定（Domain ID :401410736Tenant ID :401410736）
+    // ==========================================
+    const LIFF_ID = "2010927837-CjKJ1xYn";
+    const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbytuXKaKC8fjpTBQr2hPxrXlL7WxAuHwv4Gie3KcK7-GoAQaL-HZMXxNK-PYnd7wnV-/exec";
+
+    window.onload = async function() {
+      try {
+        await liff.init({ liffId: LIFF_ID });
+        if (liff.isLoggedIn()) {
+          const profile = await liff.getProfile();
+          lineUserId = profile.userId;
+          lineDisplayName = profile.displayName || "";
+
+          const ctx = liff.getContext();
+          if (ctx) {
+            chatType = ctx.type || null;
+            chatGroupId = ctx.groupId || ctx.roomId || null;
+          }
+          const g = new URLSearchParams(location.search).get('g');
+          if (g) chatGroupId = g;
+          if (chatGroupId || chatType === 'group' || chatType === 'room') {
+            document.getElementById('groupBanner').style.display = 'block';
+          }
+        } else {
+          liff.login();
+          return;
+        }
+      } catch (e) {
+        console.error("LIFF初期化エラー:", e);
+      }
+
+      // ?v= 付きで開かれた時は写真ビューアを表示（フォームの準備は裏で進める）
+      const viewParam = new URLSearchParams(location.search).get('v');
+      if (viewParam && lineUserId) openViewer(viewParam);
+
+      getGPS();
+
+      clearOldCache();
+      fetchTasks();          // 業務一覧は裏で取得（新しい報告を始める時だけ使う）
+      fetchKnowledge();      // ナレッジフォルダのファイル一覧も裏で取得
+      await fetchActive();   // 進行中の報告は毎回GASに確認（端末には保存しない）
+      showMain();
+    };
+
+    function showMain() {
+      document.getElementById('bootLoader').style.display = 'none';
+      // 他の人の報告が進行中なら、最初から「新しい報告を始める」を選んでおく（追加は報告者だけのため）
+      if (isOtherReporter()) document.querySelector('input[name="mode"][value="new"]').checked = true;
+      // 写真ビューアで開いた時は出さない（送信時に登録画面を出す）
+      if (lineUserId && !myName && document.getElementById('viewer').style.display === 'none') { openRegister(false); }
+      renderActive();
+      onModeChange();
+    }
+
+    // 以前の版で端末に保存していた「進行中の報告」を削除
+    function clearOldCache() {
+      try {
+        Object.keys(localStorage).filter(k => k.indexOf("activeReport:") === 0).forEach(k => localStorage.removeItem(k));
+      } catch (e) {}
+    }
+
+    // グループで、進行中の報告の報告者が自分以外か
+    function isOtherReporter() {
+      return !!(activeReport && isGroupContext() && activeReport.reporterId && activeReport.reporterId !== lineUserId);
+    }
+
+    // ==========================================
+    // ▼ 名簿登録 ▼
+    // ==========================================
+    function openRegister(canCancel) {
+      document.getElementById('mainContainer').style.display = 'none';
+      document.getElementById('registerBox').style.display = 'block';
+      document.getElementById('regName').value = myName || "";
+      document.getElementById('regCancel').style.display = canCancel ? 'block' : 'none';
+      window.scrollTo(0, 0);
+    }
+
+    function closeRegister() {
+      document.getElementById('registerBox').style.display = 'none';
+      document.getElementById('mainContainer').style.display = 'block';
+    }
+
+    async function registerName(useLineName) {
+      const name = document.getElementById('regName').value.trim();
+      const err = document.getElementById('regError');
+      err.style.display = 'none';
+      if (!useLineName && name.length < 2) { err.innerText = "氏名（漢字）を入力してください"; err.style.display = 'block'; return; }
+      const btn = document.getElementById('regBtn');
+      btn.disabled = true; btn.innerText = "⏳ 登録中...";
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "registerName", data: { lineUserId: lineUserId, name: name, displayName: lineDisplayName, useLineName: !!useLineName } })
+        });
+        const d = await res.json();
+        if (!d.success) throw new Error(d.error || "登録に失敗しました");
+        myName = d.name;
+        document.getElementById('reporterName').value = myName;
+        closeRegister();
+      } catch (e) {
+        err.innerText = "⚠️ " + e.message; err.style.display = 'block';
+      }
+      btn.disabled = false; btn.innerText = "登録する";
+    }
+
+    function getMode()   { const r = document.querySelector('input[name="mode"]:checked'); return (activeReport && r) ? r.value : 'new'; }
+    function getAction() { return document.querySelector('input[name="act"]:checked').value; }
+
+    // ==========================================
+    // ▼ GASとの通信処理 ▼
+    // ==========================================
+    // ==========================================
+    // ▼ 写真ビューア ▼
+    // ==========================================
+    function viewerQuery(extra) {
+      const q = new URLSearchParams(extra);
+      q.set('u', lineUserId);
+      if (chatGroupId) q.set('g', chatGroupId);
+      return GAS_WEB_APP_URL + "?" + q.toString();
+    }
+
+    async function openViewer(v) {
+      document.getElementById('mainContainer').style.display = 'none';
+      document.getElementById('viewer').style.display = 'block';
+      const body = document.getElementById('viewerBody');
+      body.innerHTML = "⏳ 読み込み中...";
+      window.scrollTo(0, 0);
+      try {
+        const res = await fetch(viewerQuery({ action: 'getReportPhotos', v: v }));
+        const data = await res.json();
+        if (data.error) { body.innerText = "⚠️ " + data.error; return; }
+        const cases = data.cases || [];
+        if (cases.length === 0) { body.innerText = "報告が見つかりませんでした。"; return; }
+        body.innerHTML = cases.map((c, ci) =>
+          `<div style="border:1px solid #e2e8f0; border-radius:8px; padding:10px; margin-bottom:14px; background:#fff;">
+             <div style="font-weight:bold;">${escapeHtml(c.taskName)}</div>
+             <div class="hint-text">シートの${c.row}行目　${escapeHtml(c.date)}　状態: ${escapeHtml(c.status)}　写真: ${c.photoIds.length}枚</div>
+             ${c.sheetUrl ? `<a href="#" style="font-size:13px;" onclick="openSheet('${escapeHtml(c.sheetUrl)}'); return false;">📄 シートを開く</a>` : ""}
+             ${c.summary ? `<div style="font-size:13px; margin-top:6px;">${escapeHtml(c.summary)}</div>` : ""}
+             ${c.diagnosis ? `<div style="font-size:13px; margin-top:6px; color:#4a5568;">🩺 ${escapeHtml(c.diagnosis)}</div>` : ""}
+             ${renderInstructions(c.instructions || [])}
+             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px;">
+               ${c.photoIds.map((id, pi) =>
+                 `<div id="ph_${ci}_${pi}" style="text-align:center;">
+                    <div style="height:110px; display:flex; align-items:center; justify-content:center; background:#f7fafc; border-radius:6px; color:#a0aec0; font-size:12px;">⏳ ${pi + 1}枚目</div>
+                  </div>`).join("") || '<div class="hint-text">写真はありません</div>'}
+             </div>
+           </div>`).join("");
+        // 写真は1枚ずつ順番に読み込む（GAS経由のため）
+        for (let ci = 0; ci < cases.length; ci++) {
+          for (let pi = 0; pi < cases[ci].photoIds.length; pi++) {
+            await loadViewerPhoto(cases[ci], ci, pi);
+          }
+        }
+      } catch (e) {
+        body.innerText = "⚠️ 読み込みに失敗しました。通信環境を確認して、もう一度開いてください。";
+      }
+    }
+
+    // 指示と判断基準（誰が・いつ・どの写真のあとに出した指示か）
+    function renderInstructions(list) {
+      if (!list.length) return "";
+      return `<div style="margin-top:10px; border-top:1px dashed #cbd5e0; padding-top:8px;">
+        <div style="font-weight:bold; font-size:13px;">💡 指示と判断基準（${list.length}件）</div>
+        ${list.map(x => `
+          <div style="background:#f7fafc; border-radius:6px; padding:8px; margin-top:6px; font-size:13px; line-height:1.5;">
+            <div class="hint-text" style="margin:0;">${escapeHtml(x.id)}　${escapeHtml(x.who)}${x.receiver ? " → " + escapeHtml(x.receiver) : ""}　${escapeHtml(x.at)}${x.photo ? `　（写真${x.photo}枚目のあと）` : ""}${x.fixes > 0 ? `　訂正${x.fixes}回` : ""}</div>
+            <div>指示：${escapeHtml(x.text)}</div>
+            <div>対処：${escapeHtml(x.action || "（記録なし）")}</div>
+            <div id="rs_${escapeHtml(x.id)}">判断基準：${escapeHtml(x.reason)}</div>
+            ${x.canEdit && x.needReason ? `
+              <div style="display:flex; gap:6px; margin-top:6px;">
+                <input type="text" id="ri_${escapeHtml(x.id)}" placeholder="なぜその指示か（判断基準）" style="flex:1; padding:6px; font-size:14px;">
+                <button onclick="saveReason('${escapeHtml(x.id)}', this)" style="padding:6px 10px; border:1px solid #06C755; background:#fff; color:#06C755; border-radius:6px; font-size:13px;">保存</button>
+              </div>` : ""}
+          </div>`).join("")}
+      </div>`;
+    }
+
+    async function saveReason(id, btn) {
+      const input = document.getElementById('ri_' + id);
+      const reason = (input.value || "").trim();
+      if (!reason) { alert("判断基準を入力してください"); return; }
+      btn.disabled = true; btn.innerText = "⏳";
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "setReason", data: { lineUserId: lineUserId, id: id, reason: reason } })
+        });
+        const d = await res.json();
+        if (!d.success) throw new Error(d.error || "保存に失敗しました");
+        document.getElementById('rs_' + id).innerText = "判断基準：" + reason;
+        input.parentElement.remove();
+      } catch (e) {
+        alert("⚠️ " + e.message);
+        btn.disabled = false; btn.innerText = "保存";
+      }
+    }
+
+    async function loadViewerPhoto(c, ci, pi) {
+      const box = document.getElementById(`ph_${ci}_${pi}`);
+      if (!box) return;
+      const id = c.photoIds[pi];
+      try {
+        const res = await fetch(viewerQuery({ action: 'getPhoto', f: c.fileId, r: c.row, id: id }));
+        const d = await res.json();
+        if (d.error) throw new Error(d.error);
+        const src = `data:${d.mime};base64,${d.b64}`;
+        box.innerHTML = "";
+        const img = document.createElement('img');
+        img.src = src;
+        img.style.cssText = "width:100%; height:110px; object-fit:cover; border-radius:6px; border:1px solid #ddd;";
+        img.onclick = () => { document.getElementById('photoZoomImg').src = src; document.getElementById('photoZoom').style.display = 'flex'; };
+        const btn = document.createElement('button');
+        btn.innerText = "📤 トークに送る";
+        btn.style.cssText = "margin-top:4px; width:100%; padding:6px; font-size:12px; border:1px solid #06C755; background:#fff; color:#06C755; border-radius:6px;";
+        btn.onclick = () => shareViewerPhoto(btn, c, id, pi + 1);
+        const cap = document.createElement('div');
+        cap.className = "hint-text";
+        cap.style.cssText = "word-break:break-all; font-size:11px;";
+        cap.innerText = `${pi + 1}枚目　${d.name || ""}`;
+        box.appendChild(img); box.appendChild(cap); box.appendChild(btn);
+      } catch (e) {
+        box.innerHTML = `<div class="hint-text" style="padding:20px 0;">⚠️ ${pi + 1}枚目を読み込めません</div>`;
+      }
+    }
+
+    async function shareViewerPhoto(btn, c, photoId, no) {
+      if (!confirm(`「${c.taskName}」の${no}枚目の写真をトークに送りますか？\n（送った写真は、URLを知っている人が見られる共有リンクになります）`)) return;
+      btn.disabled = true; btn.innerText = "⏳ 送信中...";
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "sharePhoto", data: { lineUserId: lineUserId, groupId: chatGroupId, chatType: chatType, fileId: c.fileId, row: c.row, photoId: photoId } })
+        });
+        const d = await res.json();
+        if (!d.success) throw new Error(d.error || "送信に失敗しました");
+        btn.innerText = "✅ 送りました";
+      } catch (e) {
+        alert("⚠️ " + e.message);
+        btn.disabled = false; btn.innerText = "📤 トークに送る";
+      }
+    }
+
+    // シートはLINEの外のブラウザ（またはスプレッドシートのアプリ）で開く
+    function openSheet(url) {
+      try { if (liff.isInClient()) { liff.openWindow({ url: url, external: true }); return; } } catch (e) {}
+      window.open(url, "_blank");
+    }
+
+    function closeViewer() {
+      document.getElementById('viewer').style.display = 'none';
+      document.getElementById('mainContainer').style.display = 'block';
+      window.scrollTo(0, 0);
+    }
+
+    // ナレッジフォルダのファイル一覧（1つも無ければ欄ごと非表示）
+    async function fetchKnowledge() {
+      try {
+        const res = await fetch(GAS_WEB_APP_URL + "?action=getKnowledge");
+        const data = await res.json();
+        const files = (data && data.files) || [];
+        if (files.length === 0) return;
+        const box = document.getElementById('knowledgeList');
+        box.innerHTML = files.map(f =>
+          `<label style="display:flex; align-items:flex-start; gap:6px; font-size:13px; padding:4px 0; font-weight:normal;">
+             <input type="checkbox" class="kf" value="${escapeHtml(f.id)}" ${f.supported ? "" : "disabled"} style="margin-top:3px; width:auto;">
+             <span>${escapeHtml(f.name)}${f.supported ? "" : ' <span style="color:#a0aec0;">（この形式は未対応）</span>'}</span>
+           </label>`).join("");
+        document.getElementById('knowledgeBox').style.display = 'block';
+      } catch (e) {
+        console.error("ナレッジ一覧の取得エラー:", e);
+      }
+    }
+
+    function getSelectedKnowledge() {
+      return Array.from(document.querySelectorAll('#knowledgeList .kf:checked')).map(c => c.value);
+    }
+
+    async function fetchTasks() {
+      try {
+        const response = await fetch(GAS_WEB_APP_URL + "?action=getTasks");
+        const data = await response.json();
+
+        const select = document.getElementById('taskSelect');
+        select.innerHTML = '<option value="">▼ 業務を選択してください</option>';
+        select.innerHTML += '<option value="NEW" style="font-weight:bold; color:#1890ff;">➕ 新規業務シートを作成する</option>';
+
+        if(data && data.tasks) {
+          data.tasks.forEach(task => {
+            select.innerHTML += `<option value="${task.fileId}">${task.taskName}</option>`;
+          });
+        }
+        if (getMode() === 'new') { preselectSameTask(); onTaskChange(); }
+      } catch (err) {
+        alert("シート一覧の取得に失敗しました: " + err.message);
+      }
+    }
+
+    // 進行中の報告を取得（グループならグループ単位、1対1なら本人単位）
+    async function fetchActive() {
+      if (!lineUserId) return;
+      try {
+        const q = new URLSearchParams({ action: "getActive", u: lineUserId, g: chatGroupId || "", t: chatType || "" });
+        const res = await fetch(GAS_WEB_APP_URL + "?" + q.toString());
+        const data = await res.json();
+        activeReport = data && data.active ? data.active : null;
+        // サーバー（GAS）のバージョン表示：デプロイが反映されたかの確認用
+        document.getElementById('serverVer').innerText = (data && data.ver) ? `サーバー版: ${data.ver}` : "サーバー版: 旧バージョン（GASの再デプロイが必要です）";
+        // ★送信者は名簿の氏名（未登録なら登録画面を出す）
+        myName = (data && data.me) ? data.me : "";
+        document.getElementById('reporterName').value = myName;
+      } catch (err) {
+        console.error("進行中の報告の取得に失敗:", err);
+        activeReport = null;
+        alert("進行中の報告を確認できませんでした。通信環境を確認してください。");
+      }
+    }
+
+    function renderActive() {
+      const area = document.getElementById('activeArea');
+      if (activeReport) {
+        document.getElementById('activeInfo').innerHTML =
+          `業務: <b>${escapeHtml(activeReport.taskName)}</b><br>` +
+          `開始: ${escapeHtml(activeReport.date)}　写真: ${activeReport.photoCount}枚` +
+          (activeReport.photoCount > 0 ? `　<a href="#" onclick="openViewer('${activeReport.fileId}.${activeReport.row}'); return false;">📷 写真を見る</a>` : "") +
+          (activeReport.reporterLineName ? `<br>報告者: ${escapeHtml(activeReport.reporterLineName)}${activeReport.reporter && activeReport.reporter !== activeReport.reporterLineName ? `（${escapeHtml(activeReport.reporter)}）` : ""}` : "");
+        area.style.display = 'block';
+      } else {
+        area.style.display = 'none';
+      }
+    }
+
+    async function submitNewSheet() {
+      const name = document.getElementById('newTaskName').value;
+      const fields = document.getElementById('newTaskFields').value;
+      if (!name || !fields) { alert("業務名と項目を入力してください"); return; }
+
+      const btn = document.getElementById('btnCreateSheet');
+      btn.disabled = true;
+      btn.innerText = "⏳ 作成中...";
+
+      try {
+        const response = await fetch(GAS_WEB_APP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: "createSheet", taskName: name, fieldsStr: fields })
+        });
+        const res = await response.json();
+
+        if(res.success) {
+          const select = document.getElementById('taskSelect');
+          const option = document.createElement("option");
+          option.value = res.fileId;
+          option.text = res.taskName;
+          select.add(option, 2);
+          select.value = res.fileId;
+          onTaskChange();
+
+          btn.innerText = "✅ 作成完了！引き続き報告を開始できます";
+          setTimeout(() => { btn.innerText = "シートを作成する"; }, 3000);
+        } else {
+          alert("エラー: " + res.error);
+        }
+      } catch (err) {
+        alert("通信エラー: " + err.message);
+      }
+      btn.disabled = false;
+    }
+
+    async function submitForm() {
+      if (!lineUserId) {
+        alert("エラー: LINE IDが取得できていません。通信環境を確認してください。");
+        return;
+      }
+
+      const mode = getMode();
+      const action = getAction();
+      const file = document.getElementById('imageFile').files[0];
+      const fileId = mode === 'append' ? activeReport.fileId : document.getElementById('taskSelect').value;
+
+      if (mode === 'new' && (!fileId || fileId === 'NEW')) { alert("業務を選択してください"); return; }
+      const reporterName = document.getElementById('reporterName').value.trim();
+      if (!reporterName) { openRegister(false); return; }
+      const commentText = document.getElementById('comment').value.trim();
+      const promptText = action === 'ai' ? document.getElementById('aiPrompt').value.trim() : "";
+      if (mode === 'new' && !file) { alert("最初の報告は写真が必須です"); return; }
+      if (mode === 'append' && action !== 'finish' && !file && !commentText && !promptText) {
+        alert("写真・特記事項・AIへの指示のいずれかを入力してください"); return;
+      }
+      // ★新しい報告で、進行中の報告を中断する時は確認する（別の人の報告なら名前も出す）
+      if (mode === 'new' && activeReport) {
+        const owner = isOtherReporter() ? `${activeReport.reporterLineName}さんの` : "";
+        if (!confirm(`${owner}進行中の報告「${activeReport.taskName}」は中断になります。\n新しい報告を始めますか？`)) return;
+      }
+      if (action === 'finish' && !confirm("これまでの内容で項目を埋めてシートに書き込み、この報告を終了します。よろしいですか？")) return;
+
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      document.getElementById('loader').style.display = 'block';
+
+      const data = {
+        mode: mode,
+        action: action,
+        fileId: fileId,
+        location: document.getElementById('location').value,
+        comment: document.getElementById('comment').value,
+        aiPrompt: action === 'ai' ? document.getElementById('aiPrompt').value : "",
+        knowledgeFileIds: action === 'ai' ? getSelectedKnowledge() : [],
+        lineUserId: lineUserId,
+        displayName: lineDisplayName,
+        reporterName: reporterName,
+        // グループ起動時、写真をトークにも表示するか（GAS側で image メッセージをpush）
+        sharePhotoToGroup: !!(file && isGroupContext() && document.getElementById('sharePhoto').checked),
+        chatType: chatType,
+        groupId: chatGroupId,
+        imageBase64: null,
+        supplementaryFiles: []
+      };
+
+      if (file) {
+        try { data.imageBase64 = await processImage(file); }
+        catch (e) {
+          data.imageBase64 = await new Promise((res) => {
+            const reader = new FileReader();
+            reader.onload = (ev) => res(ev.target.result.split(',')[1]);
+            reader.readAsDataURL(file);
+          });
+        }
+      }
+
+      // 事前資料（AI判定時のみ / MAX3）
+      if (action === 'ai') {
+        const suppList = Array.from(document.getElementById('suppFiles').files).slice(0, 3);
+        for (const f of suppList) {
+          try {
+            if (f.type.startsWith('image/')) {
+              data.supplementaryFiles.push({ base64: await processImage(f), mimeType: 'image/jpeg' });
+            } else {
+              const b64 = await new Promise((res, rej) => {
+                const r = new FileReader();
+                r.onload = (ev) => res(ev.target.result.split(',')[1]);
+                r.onerror = rej;
+                r.readAsDataURL(f);
+              });
+              data.supplementaryFiles.push({ base64: b64, mimeType: f.type || 'application/pdf' });
+            }
+          } catch (e) { console.error('事前資料の読込失敗:', f.name, e); }
+        }
+      }
+
+      try {
+        // 投げっぱなし送信（結果はLINEのトークに届く）
+        fetch(GAS_WEB_APP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: "submit", data: data })
+        }).catch(err => console.log("バックグラウンド送信完了"));
+
+        document.getElementById('loader').style.display = 'none';
+        if (liff.isInClient()) {
+          liff.closeWindow();
+        } else {
+          showDoneScreen(action);
+        }
+      } catch (err) {
+        document.getElementById('loader').style.display = 'none';
+        btn.disabled = false;
+        alert('送信準備エラーが発生しました: ' + err.message);
+      }
+    }
+
+    // ==========================================
+    // ▼ UI・ユーティリティ機能 ▼
+    // ==========================================
+    function onModeChange() {
+      const mode = getMode();
+      const finishChoice = document.getElementById('finishChoice');
+      const info = document.getElementById('activeInfo');
+      if (activeReport) info.style.display = (mode === 'append') ? 'block' : 'none';
+      // 新しい報告：進行中の報告の開始日時・報告者などは表示しない（中断の注意だけ）
+      const note = document.getElementById('newModeNote');
+      if (activeReport && mode === 'new') {
+        note.textContent = isOtherReporter()
+          ? `⚠️ ${activeReport.reporterLineName}さんが報告中の「${activeReport.taskName}」は送信時に中断されます。別の現場の報告は、できるだけ別のグループで行ってください。`
+          : `⚠️ 進行中の報告「${activeReport.taskName}」は送信時に中断されます。`;
+        note.style.display = 'block';
+      } else {
+        note.style.display = 'none';
+      }
+      if (mode === 'append') {
+        document.getElementById('taskArea').style.display = 'none';
+        document.getElementById('newSheetArea').style.display = 'none';
+        document.getElementById('inputArea').style.display = 'block';
+        finishChoice.classList.remove('disabled');
+        document.getElementById('noaiChoice').classList.remove('disabled');
+      } else {
+        // 最初の報告は必ずAI判定
+        document.getElementById('noaiChoice').classList.add('disabled');
+        document.getElementById('taskArea').style.display = 'block';
+        finishChoice.classList.add('disabled');
+        if (getAction() !== 'ai') document.querySelector('input[name="act"][value="ai"]').checked = true;
+        preselectSameTask();
+        onTaskChange();
+      }
+      onActionChange();
+
+      // ★報告者は1人に限定：報告者以外は「この報告に追加する」「新しい報告を始める」を使えない
+      const nr = document.getElementById('notReporterNote');
+      if (mode === 'append' && isOtherReporter()) {
+        nr.innerHTML = `📷 この報告の報告者は <b>${escapeHtml(activeReport.reporterLineName)}</b> さんです。<br>写真の追加・完了は ${escapeHtml(activeReport.reporterLineName)} さんが行います。<br>別の報告を始める場合は「新しい報告を始める」を選んでください（この報告は中断になります）。<br><span style="font-size:0.85em;">※指示はグループのトークにそのまま送ってください。</span>`;
+        nr.style.display = 'block';
+        document.getElementById('inputArea').style.display = 'none';
+      } else {
+        nr.style.display = 'none';
+      }
+    }
+
+    // 新しい報告では、進行中の報告と同じ業務を初期選択（手動で選び直した場合はそのまま）
+    function preselectSameTask() {
+      if (!activeReport || taskTouched) return;
+      const select = document.getElementById('taskSelect');
+      if (Array.from(select.options).some(o => o.value === activeReport.fileId)) select.value = activeReport.fileId;
+    }
+
+    function onTaskChange() {
+      if (getMode() === 'append') return;
+      const val = document.getElementById('taskSelect').value;
+      document.getElementById('newSheetArea').style.display = (val === 'NEW') ? 'block' : 'none';
+      document.getElementById('inputArea').style.display = (val && val !== 'NEW') ? 'block' : 'none';
+    }
+
+    function onActionChange() {
+      const act = getAction();
+      document.getElementById('aiPromptGroup').style.display = act === 'ai' ? 'block' : 'none';
+      document.getElementById('suppGroup').style.display = act === 'ai' ? 'block' : 'none';
+      const isAppend = getMode() === 'append';
+      document.getElementById('photoLabel').innerText = (isAppend || act === 'finish') ? '📷 現地写真 (任意)' : '📷 現地写真 (必須)';
+      document.getElementById('photoHint').innerText = (isAppend && act !== 'finish')
+        ? '※写真なしで特記事項・AIへの指示だけ送ることもできます'
+        : '※送信時に自動縮小されます';
+      const labels = isAppend
+        ? { ai: 'AIに送信', noai: '登録してトークに戻る', finish: '項目を埋めて完了する' }
+        : { ai: 'AI判定して送信', noai: '登録してトークに戻る', finish: '項目を埋めて完了する' };
+      document.getElementById('submitBtn').innerText = labels[act];
+    }
+
+    function isGroupContext() {
+      return !!(chatGroupId || chatType === 'group' || chatType === 'room');
+    }
+
+    // 写真を選んだらプレビュー表示＋（グループ起動時）共有チェックを出す
+    function onPhotoSelected() {
+      const file = document.getElementById('imageFile').files[0];
+      const img = document.getElementById('photoPreview');
+      if (img.dataset.url) { URL.revokeObjectURL(img.dataset.url); delete img.dataset.url; }
+      if (file) {
+        const url = URL.createObjectURL(file);
+        img.src = url; img.dataset.url = url; img.style.display = 'block';
+      } else {
+        img.removeAttribute('src'); img.style.display = 'none';
+      }
+      document.getElementById('shareChoice').style.display = (file && isGroupContext()) ? 'block' : 'none';
+    }
+
+    function getGPS() {
+      const locInput = document.getElementById('location');
+      const errDiv = document.getElementById('gpsError');
+      if ("geolocation" in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          function(pos) { locInput.value = pos.coords.latitude + ", " + pos.coords.longitude; locInput.removeAttribute('readonly'); },
+          function(err) { locInput.removeAttribute('readonly'); errDiv.style.display = 'block'; },
+          { timeout: 8000 }
+        );
+      } else { locInput.removeAttribute('readonly'); errDiv.style.display = 'block'; }
+    }
+
+    async function processImage(file, maxSize = 1280, quality = 0.8) {
+      let img;
+      try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+      catch (e) {
+        img = await new Promise((res, rej) => {
+          const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file);
+        });
+      }
+      let w = img.width, h = img.height;
+      if (w >= h && w > maxSize) { h = Math.round(h * maxSize / w); w = maxSize; }
+      else if (h > w && h > maxSize) { w = Math.round(w * maxSize / h); h = maxSize; }
+      const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      if (img.close) img.close();
+      return canvas.toDataURL('image/jpeg', quality).split(',')[1];
+    }
+
+    function escapeHtml(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+    }
+
+    function showDoneScreen(action) {
+      const c = document.querySelector('.container');
+      if (!c) return;
+      const msg = {
+        ai: 'AIの判定結果がLINEのトークに届きます。',
+        noai: '写真を登録しました。トークに登録通知が届きます。',
+        finish: 'AIが項目を埋めてシートに書き込みます。<br>完了通知がトークに届きます。'
+      }[action] || '';
+      c.innerHTML = `<h2>送信完了</h2><p style="text-align:center;line-height:1.7;color:#333;margin-top:20px;">✅ データを送信しました。<br>${msg}<br><br>左上の <b>×</b>（または戻る）でトーク画面に戻ってください。</p><button class="submit-btn" onclick="location.reload()" style="margin-top:30px;">続けて別の報告をする</button>`;
+    }
+  </script>
+<div id="serverVer" style="text-align:center; color:#a0aec0; font-size:11px; margin:16px 0;"></div>
+</body>
+</html>
